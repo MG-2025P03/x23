@@ -1,0 +1,50 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    restart: always
+
+  ingestor:
+    build: ./services/ingestor
+    container_name: ingestor
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REDIS_HOST=redis
+    env_file: .env
+    depends_on:
+      - redis
+
+  brain:
+    build: ./services/brain
+    container_name: brain
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434/api/generate
+    env_file: .env
+    depends_on:
+      - redis
+
+  executor:
+    build: ./services/executor
+    container_name: executor
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REDIS_HOST=redis
+    env_file: .env
+    depends_on:
+      - redis
+
+  analyst:
+    build: ./services/analyst
+    container_name: analyst
+    volumes:
+      - ./services/analyst/trading_model.json:/app/trading_model.json
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REDIS_HOST=redis
+    env_file: .env
+    depends_on:
+      - redis

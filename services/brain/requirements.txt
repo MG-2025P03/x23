@@ -1,0 +1,6 @@
+alpaca-py
+redis>=5.0.0
+requests
+ddgs
+beautifulsoup4
+aiohttp

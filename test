@@ -1,0 +1,11 @@
+from alpaca.trading.client import TradingClient
+
+# Initialize the client
+client = TradingClient('PKDWG7X5Q5UNPUIJKNFNWGVJ5T', '3otMEQM85gvHTB9qhS5NuBpYBx6xXJxLpS7skyqkPB3z', paper=True)
+
+# Get account info
+account = client.get_account()
+
+print(f"Connection Successful!")
+print(f"Account Status: {account.status}")
+print(f"Buying Power: \\${account.buying_power}")

@@ -1,0 +1,17 @@
+# API & Data
+alpaca-py
+requests
+duckduckgo_search
+
+# Data Analysis & Indicators
+pandas
+pandas-ta
+
+# Machine Learning
+xgboost
+scikit-learn
+numpy
+
+# Async & Database
+redis
+asyncio
