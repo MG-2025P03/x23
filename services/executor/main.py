@@ -6,6 +6,11 @@ from alpaca.trading.client import TradingClient
 from alpaca.trading.requests import MarketOrderRequest
 from alpaca.trading.enums import OrderSide, TimeInForce
 from datetime import datetime
+from shared.execution import (
+    calculate_buy_order_size,
+    calculate_sell_quantity,
+    parse_executable_signal,
+)
 
 class AlpacaExecutor:
     def __init__(self):
@@ -37,53 +42,33 @@ class AlpacaExecutor:
     def place_order(self, symbol, action, price):
         now = self.get_now()
         try:
+            if action not in ("BUY", "SELL"):
+                print(f"[{now}] [SKIP] Unsupported trade action: {action}", flush=True)
+                return None
+
             if action == "BUY":
                 account = self.client.get_account()
-                
-                # CRITICAL FIX: Use non_marginable_buying_power for Crypto
-                # regular 'buying_power' includes margin which cannot be used for crypto.
                 available_cash = float(account.non_marginable_buying_power)
-                
                 if available_cash <= 0:
                     print(f"[{now}] [SKIP] {symbol} BUY aborted: No non-marginable buying power available.", flush=True)
                     return None
 
-                # 1. Calculate desired spend based on percentage
-                cash_to_spend = available_cash * self.trade_percent
-                
-                # 2. SAFETY TRAP: Alpaca requires a buffer for Market Orders (usually 1-5%)
-                # If we try to use 100% of available cash, the order will fail due to 
-                # price volatility protection. We cap it at 95% of actual available cash.
-                max_safe_spend = available_cash * 0.95
-                if cash_to_spend > max_safe_spend:
-                    cash_to_spend = max_safe_spend
-
-                # 3. MINIMUM NOTIONAL CHECK
-                if cash_to_spend < self.min_notional:
-                    print(f"[{now}] [SKIP] Calculated value {cash_to_spend:.2f} is below min {self.min_notional}", flush=True)
+                size = calculate_buy_order_size(available_cash, self.trade_percent, price, self.min_notional)
+                if size is None:
+                    print(f"[{now}] [SKIP] Calculated buy value is below min {self.min_notional}", flush=True)
                     return None
 
-                qty = round(cash_to_spend / price, 4)
-                
-                if qty <= 0:
-                    print(f"[{now}] [SKIP] {symbol} Qty rounded to 0.", flush=True)
-                    return None
-
-                print(f"[{now}] [CALC] Buying {qty} {symbol} (Est. Cost: {cash_to_spend:.2f} | Avail: {available_cash:.2f})", flush=True)
+                qty = size.quantity
+                print(f"[{now}] [CALC] Buying {qty} {symbol} (Est. Cost: {size.notional:.2f} | Avail: {available_cash:.2f})", flush=True)
 
             else:
-                qty = self.get_position_qty(symbol)
-                
+                position_qty = self.get_position_qty(symbol)
+                qty = calculate_sell_quantity(position_qty, price, self.min_notional)
                 if qty is None:
-                    print(f"[{now}] [SKIP] No open position found for {symbol}.", flush=True)
-                    return None
-                
-                # --- MINIMUM NOTIONAL CHECK (SELL) ---
-                cost_basis = float(qty) * price
-                if cost_basis < self.min_notional:
-                    print(f"[{now}] [SKIP] {symbol} SELL aborted: Value {cost_basis:.2f} < min {self.min_notional}", flush=True)
+                    print(f"[{now}] [SKIP] No eligible position value for {symbol}.", flush=True)
                     return None
 
+                cost_basis = float(qty) * price
                 print(f"[{now}] [CALC] Selling {qty} {symbol} (Value: {cost_basis:.2f})", flush=True)
 
             # Submit Order
@@ -113,8 +98,12 @@ async def run_executor():
 
     async for message in pubsub.listen():
         if message['type'] == 'message':
-            sig = json.loads(message['data'])
-            executor.place_order(sig['symbol'], sig['action'], float(sig['price']))
+            try:
+                signal = parse_executable_signal(json.loads(message['data']))
+            except (TypeError, ValueError) as error:
+                print(f"[!] Invalid trade signal skipped: {error}", flush=True)
+                continue
+            executor.place_order(signal.symbol, signal.action, signal.price)
 
 if __name__ == "__main__":
     asyncio.run(run_executor())

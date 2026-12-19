@@ -1,0 +1,26 @@
+Captured at: 2026-12-19T12:26:35+01:00
+Platform: Windows-11-10.0.26300-SP0
+Command: python -m unittest discover -s tests -v
+Exit code: 0
+
+STDOUT
+
+STDERR
+test_buy_size_rejects_non_positive_price (test_feature_slice.ExecutionTests.test_buy_size_rejects_non_positive_price) ... ok
+test_buy_size_respects_cash_buffer (test_feature_slice.ExecutionTests.test_buy_size_respects_cash_buffer) ... ok
+test_buy_size_skips_below_minimum (test_feature_slice.ExecutionTests.test_buy_size_skips_below_minimum) ... ok
+test_end_to_end_offline_feature_slice (test_feature_slice.ExecutionTests.test_end_to_end_offline_feature_slice) ... ok
+test_sell_quantity_checks_position_and_minimum (test_feature_slice.ExecutionTests.test_sell_quantity_checks_position_and_minimum) ... ok
+test_signal_validation_rejects_invalid_action_and_price (test_feature_slice.ExecutionTests.test_signal_validation_rejects_invalid_action_and_price) ... ok
+test_bullish_buy_passes_all_guards (test_feature_slice.StrategyTests.test_bullish_buy_passes_all_guards) ... ok
+test_buy_fails_closed_when_analysis_is_missing (test_feature_slice.StrategyTests.test_buy_fails_closed_when_analysis_is_missing) ... ok
+test_disabled_rules_preserve_model_decision (test_feature_slice.StrategyTests.test_disabled_rules_preserve_model_decision) ... ok
+test_position_check_blocks_duplicate_buy (test_feature_slice.StrategyTests.test_position_check_blocks_duplicate_buy) ... ok
+test_sell_override_blocks_weak_sell (test_feature_slice.StrategyTests.test_sell_override_blocks_weak_sell) ... ok
+test_sell_without_position_is_held (test_feature_slice.StrategyTests.test_sell_without_position_is_held) ... ok
+test_stop_loss_overrides_model_hold (test_feature_slice.StrategyTests.test_stop_loss_overrides_model_hold) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.002s
+
+OK

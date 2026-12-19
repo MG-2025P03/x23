@@ -1,0 +1,40 @@
+{
+  "mode": "offline deterministic demonstration; no external API or order is called",
+  "quote": {
+    "symbol": "ETH/USD",
+    "bid": 2525.0,
+    "ask": 2526.0,
+    "time": "2030-01-01T12:00:00+00:00"
+  },
+  "analysis_fixture": {
+    "ema_20": 2540.0,
+    "ema_50": 2500.0,
+    "macd": 3.0,
+    "rsi": 45.0,
+    "fibonacci": {
+      "level_0": 2560.0,
+      "level_618": 2490.0
+    },
+    "ml_confidence": 0.74,
+    "source": "fixed demo fixture (not a live model prediction)"
+  },
+  "simulated_ai_decision": {
+    "action": "BUY"
+  },
+  "rule_result": {
+    "action": "BUY",
+    "reason": "buy_conditions_confirmed"
+  },
+  "trade_signal": {
+    "symbol": "ETH/USD",
+    "action": "BUY",
+    "price": 2525.0
+  },
+  "simulated_order": {
+    "symbol": "ETH/USD",
+    "side": "BUY",
+    "quantity": 0.0396,
+    "estimated_notional": 100.0,
+    "execution": "SIMULATED - not submitted to Alpaca"
+  }
+}

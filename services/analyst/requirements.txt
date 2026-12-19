@@ -1,17 +1,8 @@
-# API & Data
-alpaca-py
-requests
-duckduckgo_search
-
-# Data Analysis & Indicators
+tensorflow-cpu>=2.15.0
 pandas
 pandas-ta
-
-# Machine Learning
-xgboost
-scikit-learn
 numpy
-
-# Async & Database
 redis
-asyncio
+alpaca-py
+joblib
+scikit-learn

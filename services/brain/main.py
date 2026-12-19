@@ -6,6 +6,7 @@ import redis.asyncio as redis
 from alpaca.trading.client import TradingClient
 from ddgs import DDGS
 from datetime import datetime
+from shared.strategy import StrategyRules, apply_strategy_rules
 
 # Helper to handle string-to-boolean conversion from .env
 def as_bool(value):
@@ -26,20 +27,27 @@ class TradingBrain:
         self.rule_news = as_bool(os.getenv("RULE_NEWS_SENTIMENT", "True"))
         self.rule_rsi = as_bool(os.getenv("RULE_RSI", "True"))
         self.rule_stop_loss = as_bool(os.getenv("RULE_STOP_LOSS", "True"))
-        self.rule_ema = as_bool(os.getenv("RULE_EMA", "True"))
-        self.rule_fibonacci = as_bool(os.getenv("RULE_FIBONACCI", "True"))
-
-        self.min_profit = float(os.getenv("MIN_PROFIT_THRESHOLD", "0.05"))
+        self.rule_fibo = as_bool(os.getenv("RULE_FIBONACCI", "True"))
+        self.rule_override_sell = as_bool(
+            os.getenv("RULE_OVERRIDE_SELL", os.getenv("RULES_OVERRIDE_SELL", "True"))
+        )
+        
+        # Thresholds from .env
+        self.min_profit = float(os.getenv("MIN_PROFIT_THRESHOLD", "0.2"))
         self.min_ml_conf = float(os.getenv("MIN_ML_CONFIDENCE", "0.60"))
-        self.max_rsi = float(os.getenv("MAX_RSI_PURCHASE", "45.0"))
+        self.max_rsi = float(os.getenv("MAX_RSI_PURCHASE", "50.0"))
         self.stop_loss = float(os.getenv("STOP_LOSS_THRESHOLD", "-2.0"))
         
-        # RSI Overrides
+        # Transformer Thresholds (Updated to match new .env names)
+        self.tf_buy_threshold = float(os.getenv("TRANSFORMER_THRESHOLD_BUY", "0.52"))
+        self.tf_sell_threshold = float(os.getenv("TRANSFORMER_THRESHOLD_SELL", "0.45"))
+        
+        # Technicals
         self.rsi_oversold = float(os.getenv("RSI_OVERSOLD_BUY", "35.0"))
         self.rsi_overbought = float(os.getenv("RSI_OVERBOUGHT_SELL", "70.0"))
-        self.macd_threshold_buy = float(os.getenv("MACD_THRESHOLD_BUY", "1.0"))
+        self.macd_threshold_buy = float(os.getenv("MACD_THRESHOLD_BUY", "2.0"))
 
-        print(f"[*] Brain Config: Global={self.global_rules}, News={self.rule_news}")
+        print(f"[*] Brain Config: Global={self.global_rules} | Symbol={os.getenv('SYMBOL')}")
 
     def get_now(self):
         return datetime.now().strftime("%Y%m%d %H:%M")
@@ -57,19 +65,33 @@ class TradingBrain:
         except:
             return "News search failed."
 
-    async def call_ollama(self, symbol, price, news, analysis_str):
+    async def call_ollama(self, symbol, price, news, analysis_str, position_info):
+        if position_info['owned']:
+            pos_context = (
+                f"CURRENT POSITION: You OWN {symbol}. \n"
+                f"- Entry: {position_info['entry_price']} | Profit: {position_info['profit_pct']:.2f}% \n"
+                f"Decide: SELL to take profit/cut loss, or HOLD."
+            )
+        else:
+            pos_context = "CURRENT POSITION: None. Decide: BUY or HOLD."
+
         prompt = (
             f"Analyze {symbol} at {price}. \n"
+            f"{pos_context} \n"
             f"News: {news}. \n"
-            f"Technicals & ML: {analysis_str}. \n"
-            f"Return ONLY JSON: {{\"action\": \"BUY\", \"target_price\": 2800, \"sentiment\": \"bullish\"}}"
+            f"Technicals: {analysis_str}. \n"
+            f"Transformer Score: >0.5 is Bullish. \n"
+            f"Return ONLY JSON: {{\"action\": \"BUY/SELL/HOLD\", \"sentiment\": \"bullish/bearish\"}}"
         )
+
         try:
+            # FIX: Increased timeout to 60s for robust inference
             res = requests.post(self.ollama_url, json={
                 "model": self.model, "prompt": prompt, "stream": False, "format": "json"
-            }, timeout=15)
+            }, timeout=60)
             return json.loads(res.json()['response'])
-        except:
+        except Exception as e:
+            print(f"[!] Ollama Error: {e}")
             return {"action": "HOLD", "sentiment": "neutral"}
         
     def get_position_details(self, symbol):
@@ -84,89 +106,59 @@ class TradingBrain:
             return False, 0, 0
 
     def apply_rules(self, symbol, current_price, decision, current_profit_pct=None, indicators=None):
-        action = decision.get("action", "HOLD").upper()
-        sentiment = decision.get("sentiment", "neutral").lower()
+        action = str(decision.get("action", "HOLD")).upper()
+        position_owned = False
+        if action == "BUY" and self.global_rules and self.rule_position:
+            position_owned, _, _ = self.get_position_details(symbol)
 
-        if not self.global_rules or not indicators:
-            return action
-        
-        # --- EXTRACT ALL INDICATORS ---
-        rsi = float(indicators.get('rsi', 50))
-        macd = float(indicators.get('macd', 0))
-        ema_50 = float(indicators.get('ema_50', 0))
-        fib = indicators.get('fibonacci', {})
-        fib_618 = float(fib.get('level_618', 0))
-        
-        # --- 0. EMERGENCY & TECHNICAL SELLS (Highest Priority) ---
-        if self.rule_stop_loss and current_profit_pct is not None and current_profit_pct <= self.stop_loss:
-            print(f"[RULE] STOP LOSS TRIGGERED: {current_profit_pct:.2f}%")
-            return "SELL"
+        if self.global_rules and indicators:
+            rsi = float(indicators.get("rsi", 50))
+            macd = float(indicators.get("macd", 0))
+            ema_20 = float(indicators.get("ema_20", 0))
+            ema_50 = float(indicators.get("ema_50", 0))
+            fibonacci = indicators.get("fibonacci") or {}
+            if not isinstance(fibonacci, dict):
+                fibonacci = {}
+            fib_0 = float(fibonacci.get("level_0", 0))
+            fib_618 = float(fibonacci.get("level_618", 0))
+            ml_score = float(indicators.get("ml_confidence", 0.5))
+            is_bullish_trend = ema_20 > ema_50
+            is_in_fibo_zone = fib_618 <= current_price <= fib_0
+            is_momentum = rsi > 40 and macd > self.macd_threshold_buy
+            is_ml_bullish = ml_score >= self.tf_buy_threshold
+            print(
+                f"[I] RSI={rsi:.1f}, MACD={macd:.2f}, E20={ema_20:.2f}, "
+                f"E50={ema_50:.2f}, F618={fib_618:.2f}, ML={ml_score:.4f}"
+            )
+            print(
+                f"BUY CHECK: Trend={is_bullish_trend}, Fibo={is_in_fibo_zone}, "
+                f"Momentum={is_momentum}, ML_Bullish={is_ml_bullish}"
+            )
 
-        if self.rule_rsi and current_profit_pct is not None and rsi >= self.rsi_overbought:
-            print(f"[RULE] RSI OVERBOUGHT ({rsi:.1f} >= {self.rsi_overbought}). Forcing SELL.")
-            return "SELL"
-
-        if self.rule_sell_profit and current_profit_pct is not None:
-            if (current_profit_pct / 100) >= self.min_profit:
-                print(f"[RULE] Take-Profit Triggered: {current_profit_pct:.2f}%")
-                return "SELL"
-
-        # --- 1. TECHNICAL & AI BUYS ---
-        if self.rule_rsi and rsi <= self.rsi_oversold:
-            owned, _, _ = self.get_position_details(symbol)
-            if not owned:
-                print(f"[RULE] RSI OVERSOLD ({rsi:.1f} <= {self.rsi_oversold}). Triggering Auto-BUY.")
-                return "BUY"
-
-        # --- 2. STANDARD AI/ML LOGIC (With Guardrails) ---
-        if action == "BUY":
-            profit_pct = None
-            
-            if self.rule_position:
-                owned, qty, _ = self.get_position_details(symbol)
-                if owned:
-                    print(f"[RULE] Already own {qty} of {symbol}. Skipping BUY.")
-                    return "HOLD"
-
-            if self.rule_news and sentiment == "bearish":
-                print(f"[RULE] News is bearish. Blocking AI BUY.")
-                return "HOLD"
-
-            # --- NEW EMA TREND FILTER ---
-            if self.rule_ema and ema_50 > 0 and current_price < ema_50:
-                print(f"[RULE] Price {current_price} < EMA50 {ema_50}. Blocking BUY (Bearish Trend).")
-                return "HOLD"
-
-            # --- NEW FIBONACCI FILTER ---
-            if self.rule_fibonacci and fib_618 > 0 and current_price > fib_618:
-                print(f"[RULE] Price {current_price} > Fib 0.618 {fib_618}. Blocking BUY (Overextended).")
-                return "HOLD"
-
-            # --- EXISTING TECHNICAL GUARDRAILS ---
-            ml = float(indicators.get('ml_confidence', 0.5))
-            if macd <= self.macd_threshold_buy:
-                print(f"[RULE] MACD ({macd:.4f}) is positive. Allowing AI BUY.")
-                return "BUY"
-            if macd < 0:
-                print(f"[RULE] MACD ({macd:.4f}) is negative. Blocking AI BUY.")
-                return "HOLD"
-            if rsi > self.max_rsi: 
-                print(f"[RULE] RSI ({rsi:.1f}) > {self.max_rsi}. Blocking AI BUY.")
-                return "HOLD"
-            if ml < self.min_ml_conf:
-                print(f"[RULE] ML Confidence ({ml*100:.1f}%) < {self.min_ml_conf*100}%. Blocking AI BUY.")
-                return "HOLD"
-
-        elif action == "SELL":
-            if current_profit_pct is None: return "HOLD"
-            ml = float(indicators.get('ml_confidence', 0.5))
-            in_profit = (current_profit_pct / 100) >= self.min_profit
-            very_bearish = ml < 0.35 or macd < -0.1
-            if not in_profit and not very_bearish:
-                print(f"[RULE] Blocking AI SELL: Profit {current_profit_pct:.2f}% low and ML not bearish enough.")
-                return "HOLD"
-
-        return action
+        rules = StrategyRules(
+            enabled=self.global_rules,
+            stop_loss_enabled=self.rule_stop_loss,
+            stop_loss_threshold=self.stop_loss,
+            rsi_exit_enabled=self.rule_rsi,
+            rsi_overbought=self.rsi_overbought,
+            position_check_enabled=self.rule_position,
+            fibonacci_enabled=self.rule_fibo,
+            transformer_buy_threshold=self.tf_buy_threshold,
+            transformer_sell_threshold=self.tf_sell_threshold,
+            min_profit=self.min_profit,
+            sell_override_enabled=self.rule_override_sell,
+            macd_threshold_buy=self.macd_threshold_buy,
+        )
+        result = apply_strategy_rules(
+            decision,
+            current_price,
+            current_profit_pct,
+            indicators,
+            position_owned,
+            rules,
+        )
+        print(f"[RULE] {result.action}: {result.reason}")
+        return result.action
 
 async def run_brain():
     r = redis.Redis(host=os.getenv("REDIS_HOST", "redis"), decode_responses=True)
@@ -174,56 +166,45 @@ async def run_brain():
     await pubsub.subscribe("market_ticks")
     
     brain = TradingBrain()
-    print(f"[{brain.get_now()}] [*] Brain Active...")
+    print(f"[{brain.get_now()}] [*] Brain Active (Robust System)...")
 
     async for message in pubsub.listen():
         if message['type'] == 'message':
             data = json.loads(message['data'])
             symbol, price = data['symbol'], float(data['bid'])
-            now_ts = brain.get_now()
-
+            
             owned, qty, entry_price = brain.get_position_details(symbol)
-            profit_pct = ((price - entry_price) / entry_price) * 100 if owned else None
+            profit_pct = ((price - entry_price) / entry_price) * 100 if owned else 0.0
+            
+            position_info = {"owned": owned, "qty": qty, "entry_price": entry_price, "profit_pct": profit_pct}
 
-            if owned:
-                color = "+" if profit_pct >= 0 else ""
-                print(f"[{now_ts}] {symbol} | Owned: {qty:.2f} | E: {entry_price:.2f} | C: {price:.2f} | P: {color}{profit_pct:.2f}%", flush=True)
-            else:
-                print(f"[{now_ts}] [RECV] {symbol} @ {price} (No position)")
-
-             # --- FETCH ENRICHED ANALYSIS ---
+            # Fetch Analysis
             raw_analysis = await r.get(f"analysis:{symbol}")
-            analysis_str = "No technical data available"
-            indicators_data = None
+            indicators_data = {}
+            analysis_str = "No technical data"
             
             if raw_analysis:
                 analysis = json.loads(raw_analysis)
-                ind = analysis.get('indicators', {})
-                fib = ind.get('fibonacci', {})
-                ml_conf = analysis.get('ml_confidence', 0.5)
-                
-                indicators_data = ind
-                indicators_data['ml_confidence'] = ml_conf
-                
-                # Format string for LLM including new EMA and Fib
-                analysis_str = (
-                    f"EMA20: {ind.get('ema_20')}, EMA50: {ind.get('ema_50')}, "
-                    f"MACD: {ind.get('macd')}, RSI: {ind.get('rsi')}, "
-                    f"Fib_618: {fib.get('level_618')}, ML_Confidence: {ml_conf}"
-                )
-                
-                print(f"[{now_ts}] [ANALYST] EMA50: {ind.get('ema_50')} | Fib618: {fib.get('level_618')} | | MACD: {ind.get('macd')} | RSI: {ind.get('rsi')} | ML: {ml_conf*100:.1f}%\n")
-
+                indicators_data = analysis.get('indicators') or {}
+                indicators_data['ml_confidence'] = analysis.get('ml_confidence', 0.5)
+                analysis_str = f"Technicals: {json.dumps(indicators_data)}"
 
             news = brain.get_news(symbol) if brain.global_rules else "Disabled"
-            # print(f"[{now_ts}] [NEWS] {news}\n")
             
-            decision = await brain.call_ollama(symbol, price, news, analysis_str)
-            final_action = brain.apply_rules(symbol, price, decision, profit_pct, indicators_data)
+            # AI Decision
+            decision = await brain.call_ollama(symbol, price, news, analysis_str, position_info)
+
+            # Logging
+            print(f"--- {symbol} @ {price:.2f} ---")
+            print(f"AI Action: {decision.get('action')} | Profit: {profit_pct:.2f}% | ML: {indicators_data.get('ml_confidence', 0.5):.4f}")
+
+            # Apply Hard Rules
+            final_action = brain.apply_rules(symbol, price, decision, profit_pct if owned else None, indicators_data)
+            print(f"Guard Rails: {final_action} | Profit: {profit_pct:.2f}% | ML: {indicators_data.get('ml_confidence', 0.5):.4f}")
 
             if final_action in ["BUY", "SELL"]:
                 await r.publish("trade_signals", json.dumps({"symbol": symbol, "action": final_action, "price": price}))
-                print(f"[{now_ts}] !!! [SIGNAL] {final_action} !!!")
+                print(f"!!! [SIGNAL] {final_action} PUBLISHED !!!")
 
 if __name__ == "__main__":
     asyncio.run(run_brain())

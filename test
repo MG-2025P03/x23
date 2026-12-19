@@ -1,11 +1,25 @@
-from alpaca.trading.client import TradingClient
+import os
+import sys
 
-# Initialize the client
-client = TradingClient('PKDWG7X5Q5UNPUIJKNFNWGVJ5T', '3otMEQM85gvHTB9qhS5NuBpYBx6xXJxLpS7skyqkPB3z', paper=True)
 
-# Get account info
-account = client.get_account()
+def main():
+    api_key = os.getenv("ALPACA_API_KEY")
+    secret_key = os.getenv("ALPACA_SECRET_KEY")
+    if not api_key or not secret_key:
+        print("Set ALPACA_API_KEY and ALPACA_SECRET_KEY to run the paper-account smoke check.")
+        return 2
 
-print(f"Connection Successful!")
-print(f"Account Status: {account.status}")
-print(f"Buying Power: \\${account.buying_power}")
+    try:
+        from alpaca.trading.client import TradingClient
+    except ImportError:
+        print("Install the executor service dependencies before running this smoke check.")
+        return 2
+
+    client = TradingClient(api_key, secret_key, paper=True)
+    account = client.get_account()
+    print(f"Paper account connection successful. Status: {account.status}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

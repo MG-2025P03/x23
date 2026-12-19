@@ -1,0 +1,3 @@
+Captured at: 2026-12-19T12:26:35+01:00
+Command: python -m compileall -q shared services demo.py tests
+Exit code: 0

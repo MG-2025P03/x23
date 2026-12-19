@@ -7,7 +7,9 @@ services:
     restart: always
 
   ingestor:
-    build: ./services/ingestor
+    build:
+      context: .
+      dockerfile: services/ingestor/Dockerfile
     container_name: ingestor
     environment:
       - PYTHONUNBUFFERED=1
@@ -17,7 +19,9 @@ services:
       - redis
 
   brain:
-    build: ./services/brain
+    build:
+      context: .
+      dockerfile: services/brain/Dockerfile
     container_name: brain
     environment:
       - PYTHONUNBUFFERED=1
@@ -28,7 +32,9 @@ services:
       - redis
 
   executor:
-    build: ./services/executor
+    build:
+      context: .
+      dockerfile: services/executor/Dockerfile
     container_name: executor
     environment:
       - PYTHONUNBUFFERED=1
@@ -38,13 +44,14 @@ services:
       - redis
 
   analyst:
-    build: ./services/analyst
+    build:
+      context: .
+      dockerfile: services/analyst/Dockerfile
     container_name: analyst
-    volumes:
-      - ./services/analyst/trading_model.json:/app/trading_model.json
     environment:
       - PYTHONUNBUFFERED=1
       - REDIS_HOST=redis
+      - CUDA_VISIBLE_DEVICES=-1  # <--- This forces CPU mode
     env_file: .env
     depends_on:
       - redis

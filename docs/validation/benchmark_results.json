@@ -1,0 +1,10 @@
+{
+  "iterations": 10000,
+  "mean_ms": 0.009873,
+  "median_ms": 0.0082,
+  "p95_ms": 0.0129,
+  "measurement_scope": "in-process strategy gate plus pure buy sizing; excludes network and model inference",
+  "captured_at": "2026-12-19T12:26:35+01:00",
+  "python_version": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0"
+}

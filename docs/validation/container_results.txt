@@ -1,0 +1,26 @@
+Captured at: 2026-12-19T12:31:17+01:00
+Scope: image build/import smoke checks only; no service stack or external APIs started.
+
+Compose config
+Command: C:\Program Files\Docker\Docker\resources\bin\docker.exe compose config --quiet
+Exit code: 0
+
+x23-ingestor module/shared import
+Command: C:\Program Files\Docker\Docker\resources\bin\docker.exe run --rm x23-ingestor python -c import services.ingestor.main; from shared.strategy import StrategyRules; from shared.execution import calculate_buy_order_size; print("module import OK")
+Exit code: 0
+stdout: module import OK
+
+x23-analyst module/shared import
+Command: C:\Program Files\Docker\Docker\resources\bin\docker.exe run --rm x23-analyst python -c import services.analyst.main; from shared.strategy import StrategyRules; from shared.execution import calculate_buy_order_size; print("module import OK")
+Exit code: 0
+stdout: module import OK
+
+x23-brain module/shared import
+Command: C:\Program Files\Docker\Docker\resources\bin\docker.exe run --rm x23-brain python -c import services.brain.main; from shared.strategy import StrategyRules; from shared.execution import calculate_buy_order_size; print("module import OK")
+Exit code: 0
+stdout: module import OK
+
+x23-executor module/shared import
+Command: C:\Program Files\Docker\Docker\resources\bin\docker.exe run --rm x23-executor python -c import services.executor.main; from shared.strategy import StrategyRules; from shared.execution import calculate_buy_order_size; print("module import OK")
+Exit code: 0
+stdout: module import OK
